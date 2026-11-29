@@ -2,6 +2,7 @@ package com.bbflight.background_downloader
 
 import android.content.Context
 import android.util.Log
+import androidx.preference.PreferenceManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -375,6 +376,7 @@ class ParallelDownloadTaskWorker(applicationContext: Context, workerParams: Work
                                 outStream.write(dataBuffer, 0, numBytes)
                             }
                         }
+                        inFile.delete()
                     }
                     outStream.flush()
                 }
@@ -425,13 +427,20 @@ class ParallelDownloadTaskWorker(applicationContext: Context, workerParams: Work
                 throw IllegalStateException("Server does not accept ranges - cannot chunk download")
             }
             val chunkSize = (contentLength / numChunks) + 1
+            // With useDestinationDir, chunks sit next to the destination: internal storage
+            // cannot hold a multi-GB download, and stitching then stays on one volume
+            val nextToDestination = UriUtils.uriFromStringValue(task.directory) == null &&
+                    PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                        .getInt(BDPlugin.keyConfigUseDestinationDir, -1) == 0
             return (0 until numChunks).map { i ->
                 Chunk(
                     parentTask = task,
                     url = task.urls[i % task.urls.size],
-                    filename = "com.bbflight.background_downloader.${Random.nextInt().absoluteValue}",
+                    filename = if (nextToDestination) ".${task.filename}.${Random.nextInt().absoluteValue}.chunk"
+                    else "com.bbflight.background_downloader.${Random.nextInt().absoluteValue}",
                     from = i * chunkSize,
-                    to = min(i * chunkSize + chunkSize - 1, contentLength - 1)
+                    to = min(i * chunkSize + chunkSize - 1, contentLength - 1),
+                    nextToParent = nextToDestination
                 )
             }
         } catch (_: NoSuchElementException) {
@@ -468,7 +477,7 @@ class Chunk private constructor(
     /**
      * Constructor that also creates the [Task] associated with this [Chunk]
      */
-    constructor(parentTask: Task, url: String, filename: String, from: Long, to: Long) : this(
+    constructor(parentTask: Task, url: String, filename: String, from: Long, to: Long, nextToParent: Boolean = false) : this(
         parentTaskId = parentTask.taskId,
         url,
         filename,
@@ -481,7 +490,8 @@ class Chunk private constructor(
             post = null,
             fileField = "",
             mimeType = "",
-            baseDirectory = BaseDirectory.applicationDocuments,
+            directory = if (nextToParent) parentTask.directory else "",
+            baseDirectory = if (nextToParent) parentTask.baseDirectory else BaseDirectory.applicationDocuments,
             group = TaskWorker.chunkGroup,
             updates = updatesBasedOnParent(parentTask),
             retries = parentTask.retries,
