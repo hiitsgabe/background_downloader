@@ -740,10 +740,15 @@ open class TaskWorker(
         lastProgressUpdateTime = now
         val bytesSinceLastUpdate = bytesTotal - bytesTotalAtLastProgressUpdate
         bytesTotalAtLastProgressUpdate = bytesTotal
-        val currentNetworkSpeed: Double = if (timeSinceLastUpdate > 3600000)
-            -1.0 else bytesSinceLastUpdate / (timeSinceLastUpdate * 1000.0)
-        networkSpeed =
-            if (networkSpeed == -1.0) currentNetworkSpeed else (networkSpeed * 3.0 + currentNetworkSpeed) / 4.0
+        // Chunks of a parallel download report concurrently, so two updates can land in the
+        // same millisecond: 0/0 would make the speed NaN for good and crash the notification
+        if (timeSinceLastUpdate in 1..3600000) {
+            val currentNetworkSpeed = bytesSinceLastUpdate / (timeSinceLastUpdate * 1000.0)
+            networkSpeed =
+                if (networkSpeed == -1.0) currentNetworkSpeed else (networkSpeed * 3.0 + currentNetworkSpeed) / 4.0
+        } else if (timeSinceLastUpdate > 3600000) {
+            networkSpeed = -1.0
+        }
         val remainingBytes = (1 - progress) * expectedFileSize
         val timeRemaining: Long =
             if (networkSpeed == -1.0) -1000 else (remainingBytes / networkSpeed / 1000).toLong()
