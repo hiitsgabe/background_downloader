@@ -12,6 +12,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.InternalSerializationApi
 import kotlinx.serialization.Serializable
@@ -48,6 +50,9 @@ class ParallelDownloadTaskWorker(applicationContext: Context, workerParams: Work
     TaskWorker(applicationContext, workerParams) {
 
     private var parallelDownloadContentLength = -1L
+
+    // Chunks report concurrently; one update at a time keeps the throttle and the speed sane
+    private val progressMutex = Mutex()
     private var chunks: List<Chunk> = mutableListOf()
     private var chunksJsonString = ""
     private var parallelTaskStatusUpdateCompleter = CompletableDeferred<TaskStatus>()
@@ -260,9 +265,11 @@ class ParallelDownloadTaskWorker(applicationContext: Context, workerParams: Work
         val chunk = chunks.firstOrNull { it.task.taskId == chunkTaskId }
             ?: return // chunk is not part of this parent task
         if (progress > 0 && progress < 1) {
-            val parentProgress = updateChunkProgress(chunk, progress)
-            if (shouldSendProgressUpdate(parentProgress, System.currentTimeMillis())) {
-                updateProgressAndNotify(parentProgress, parallelDownloadContentLength, task)
+            progressMutex.withLock {
+                val parentProgress = updateChunkProgress(chunk, progress)
+                if (shouldSendProgressUpdate(parentProgress, System.currentTimeMillis())) {
+                    updateProgressAndNotify(parentProgress, parallelDownloadContentLength, task)
+                }
             }
         }
     }
