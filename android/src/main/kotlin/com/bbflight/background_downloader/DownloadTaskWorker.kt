@@ -359,7 +359,7 @@ class DownloadTaskWorker(applicationContext: Context, workerParams: WorkerParame
                             applicationContext,
                             task,
                             notificationConfigJsonString,
-                            ResumeData(task, tempFilePath, start, eTag),
+                            ResumeData(task, tempFilePath, start, eTagHeader),
                             1000
                         )
                         return TaskStatus.paused
